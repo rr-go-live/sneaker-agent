@@ -224,7 +224,7 @@ most common causes of "the model ignored me."
 
 | Setting | Value | Reasoning |
 | --- | --- | --- |
-| Model | `gemini-2.5-flash` | Cheapest tier that clears the bar for these tasks. Every prompt is short, structured, and asks for a constrained choice from a supplied list — not open-ended reasoning. |
+| Model | `gemini-3.5-flash` (override with `GEMINI_MODEL`) | Cheapest tier that clears the bar for these tasks. Every prompt is short, structured, and asks for a constrained choice from a supplied list — not open-ended reasoning. |
 | Temperature | `0` | Routing must be repeatable or the eval harness measures noise instead of behavior. Style selection loses a little variety and gains reproducibility, which is the right trade for a system you score. |
 | Retries | Handled at the agent layer | The critic loop is the retry mechanism. No SDK-level retry stacking on top of it. |
 

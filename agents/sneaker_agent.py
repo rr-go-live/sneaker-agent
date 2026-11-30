@@ -2,7 +2,7 @@ from langchain_core.messages import HumanMessage
 
 from data.catalog import SNEAKER_CATALOG
 from database import get_out_of_stock_names
-from llm import llm
+from llm import llm, response_text
 from reasoning import split_reasoning_answer
 from agents.selection import (
     filter_by_brand, filter_by_color, filter_by_profile, filter_by_max_price,
@@ -236,7 +236,7 @@ ANSWER: Jordan 4 Retro SB Pine Green, Nike Dunk Low Retro White Black
 """)
     ])
 
-    reasoning, answer = split_reasoning_answer(response.content)
+    reasoning, answer = split_reasoning_answer(response_text(response))
     proposed_sneakers = extract_proposed_names(answer, candidates)
 
     return {

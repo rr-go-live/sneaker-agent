@@ -187,6 +187,8 @@ pip install langchain-google-genai langgraph fastapi uvicorn sqlalchemy pydantic
 
 # 4. Set your API key
 export GOOGLE_API_KEY="your-key-here"
+# Optional: use a different Gemini model (default: gemini-3.5-flash, see llm.py)
+export GEMINI_MODEL="gemini-3.5-flash"
 
 # 5. Seed the database (creates sneaker_agent.db with demo users and inventory)
 python db_init.py
@@ -230,7 +232,7 @@ sneaker-agent/
 ├── graph.py                 build_graph() — wires all agents into LangGraph
 ├── orchestrator.py          orchestrator() + router() — LLM routing logic
 ├── state.py                 AgentState TypedDict shared across all agents
-├── llm.py                   Shared Gemini Flash LLM instance
+├── llm.py                   Shared Gemini Flash LLM instance + response_text() reply parser
 ├── database.py              SQLAlchemy models + helpers (SQLite)
 ├── db_init.py               Seeds demo users and store inventory on first run
 ├── eval_runner.py           CLI entry point for the eval harness

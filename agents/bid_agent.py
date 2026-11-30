@@ -16,7 +16,7 @@ mechanics as the existing flat-price Purchase button.
 
 from langchain_core.messages import HumanMessage
 
-from llm import llm
+from llm import llm, response_text
 from reasoning import split_reasoning_answer
 
 
@@ -109,7 +109,7 @@ ANSWER: REJECT   (if the bid is too low)
 """)
     ])
 
-    reasoning, answer = split_reasoning_answer(response.content)
+    reasoning, answer = split_reasoning_answer(response_text(response))
     accepted = answer.strip().upper().startswith("ACCEPT")
 
     return {"accepted": accepted, "reasoning": reasoning}

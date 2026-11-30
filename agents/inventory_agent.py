@@ -3,7 +3,7 @@ from langgraph.graph import END
 
 from data.catalog import USER_SNEAKER_COLLECTION
 from database import get_user_wardrobe
-from llm import llm
+from llm import llm, response_text
 
 
 def inventory_agent(state):
@@ -59,7 +59,7 @@ where these sneakers would work well. Keep the response under 80 words.
 """)
     ])
 
-    summary = response.content.strip()
+    summary = response_text(response).strip()
 
     # Step 2 — Decide whether to continue shopping
     routing_response = llm.invoke([
@@ -75,7 +75,7 @@ Return ONLY one of these two words:
 """)
     ])
 
-    routing_answer = routing_response.content.strip().lower()
+    routing_answer = response_text(routing_response).strip().lower()
     wants_to_shop = "shop" in routing_answer
     next_agent = "sneaker_agent" if wants_to_shop else END
 

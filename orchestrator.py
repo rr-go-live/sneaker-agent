@@ -2,7 +2,7 @@ import re
 
 from langchain_core.messages import HumanMessage
 
-from llm import llm
+from llm import llm, response_text
 from reasoning import split_reasoning_answer
 
 # Phrases that reference the user's EXISTING collection. Matching any of
@@ -128,7 +128,7 @@ ANSWER: <one of: sneaker_agent, inventory_agent, logistics_agent>
 """)
     ])
 
-    reasoning, answer = split_reasoning_answer(decision.content)
+    reasoning, answer = split_reasoning_answer(response_text(decision))
     llm_answer = answer.lower()
 
     if "inventory_agent" in llm_answer:

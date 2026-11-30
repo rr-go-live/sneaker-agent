@@ -2,7 +2,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.graph import END
 
 from data.catalog import SNEAKER_CATALOG
-from llm import llm
+from llm import llm, response_text
 from reasoning import split_reasoning_answer
 from agents.selection import DEFAULT_PICK_COUNT
 
@@ -208,7 +208,7 @@ ANSWER: REJECTED: <one concise sentence explaining what is wrong and what the
 """)
     ])
 
-    reasoning, answer = split_reasoning_answer(response.content)
+    reasoning, answer = split_reasoning_answer(response_text(response))
     answer = answer.strip()
 
     if answer.upper().startswith("APPROVED"):
