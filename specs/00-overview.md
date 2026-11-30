@@ -76,7 +76,7 @@ Deliberately out of scope, and why:
 | Layer | Choice | Why this one |
 | --- | --- | --- |
 | Agent framework | LangGraph 1.1 | Agents are nodes in a state graph with conditional edges. The retry loop between critique and selection is a cycle, which a linear chain framework cannot express without hand-rolled control flow. |
-| LLM | Gemini 2.5 Flash, `temperature=0` | Cheapest tier that clears the quality bar for these tasks. Every prompt is short, structured, and asks for a constrained answer — not the kind of work that needs a frontier model. Temperature 0 keeps routing decisions repeatable, which the eval harness depends on. |
+| LLM | Gemini 3.5 Flash, `temperature=0` | Cheapest tier that clears the quality bar for these tasks. Every prompt is short, structured, and asks for a constrained answer — not the kind of work that needs a frontier model. Temperature 0 keeps routing decisions repeatable, which the eval harness depends on. |
 | API | FastAPI + Uvicorn | Async request handling with native streaming responses. The agent pipeline takes 10–30 seconds, so streaming partial progress is not a nice-to-have. |
 | Persistence | SQLAlchemy 2.0 + SQLite | Real ORM models against a zero-setup file database. The models port to Postgres by changing one URL. |
 | Frontend | React 18 + Vite + React Router | Standard SPA stack. Vite's dev server proxies to the API without a build step between edits. |

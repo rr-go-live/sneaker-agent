@@ -492,6 +492,41 @@ depending on live model output.
 | 12.3 | "add to my collection" / "new heat for my collection" | does NOT route to inventory_agent | "collection" as a shopping target, not a check, must not false-positive |
 | 12.4 | Style/stock/minimal queries with no collection language | does NOT route to inventory_agent | no false positives on unrelated requests |
 
+## 13. `response_text` helper (`llm.response_text`)
+
+Gemini 2.x returns a reply as a string; Gemini 3.x returns a list of content
+blocks. `response_text` turns either into one string, and every agent reads
+model replies through it. No network, no API key.
+
+| # | Input | Expected output | Edge case covered |
+|---|-------|-----------------|-------------------|
+| 13.1 | `"plain string"` | `"plain string"` | Old string shape passes through unchanged |
+| 13.2 | `[{"type": "text", "text": "ok"}]` | `"ok"` | The Gemini 3.x shape |
+| 13.3 | a `thinking` block followed by a `text` block | only the text | Reasoning blocks are never shown to users or parsed |
+| 13.4 | two text blocks | joined in order | Multi-block replies |
+| 13.5 | `["raw ", {"type": "text", "text": "mixed"}]` | `"raw mixed"` | Bare strings mixed with blocks |
+| 13.6 | `[]` / a text block with no `text` key | `""` | Empty replies do not raise |
+| 13.7 | `llm.DEFAULT_MODEL` | not `gemini-2.5-flash` | Guards against shipping the retired model again |
+
+## 14. Agents accept block-list replies (regression)
+
+Regression test for a real bug: every LLM-backed agent read `response.content`
+as a string, so on Gemini 3.x each one crashed with
+`'list' object has no attribute 'strip'`. Each agent gets a block-list reply
+from a stub model and must parse it as it would a string. No network.
+
+| # | Agent | Stubbed reply | Expected |
+|---|-------|---------------|----------|
+| 14.1 | `orchestrator` | `ANSWER: logistics_agent` | `next == "logistics_agent"`, reasoning parsed |
+| 14.2 | `inventory_agent` | summary, then `shop` | summary text kept, `next == "sneaker_agent"` |
+| 14.3 | `inventory_agent` | summary, then `  DONE ` | `next == END` |
+| 14.4 | `sneaker_agent` | two names offered in the prompt | two valid catalog picks |
+| 14.5 | `critique_agent` | `APPROVED` | `next == "logistics_agent"`, no feedback |
+| 14.6 | `critique_agent` | `REJECTED: add a Jordan.` | `next == "sneaker_agent"`, feedback `"add a Jordan."` |
+| 14.7 | `bid_agent` | `ACCEPT` / `REJECT` | `accepted` True / False, reasoning parsed |
+
+Verified to fail on the old code with the production error, and pass on the fix.
+
 ## Maintenance
 
 Update this file and `cli_test.py` together whenever a feature is added or a

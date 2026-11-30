@@ -205,6 +205,212 @@ def test_reasoning_parser():
     )
 
 
+class _StubLLM:
+    """
+    Stands in for the Gemini client in offline tests.
+
+    Calls hand back canned replies in order (the last one repeats), and every
+    prompt is kept in self.prompts so a test can read what the agent sent.
+    """
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.prompts = []
+
+    def invoke(self, messages):
+        self.prompts.append(messages[0].content)
+        reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return reply(self.prompts[-1]) if callable(reply) else reply
+
+
+def _block_reply(text):
+    """
+    Builds a reply shaped like Gemini 3.x output: content is a list of blocks
+    (a reasoning block first, then the text), not a plain string.
+    """
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content=[
+        {"type": "thinking", "thinking": "internal scratch work, never user-facing"},
+        {"type": "text", "text": text},
+    ])
+
+
+def test_response_text_helper():
+    """
+    test_response_text_helper
+    -------------------------
+    Covers llm.response_text, which turns either reply shape (a plain string,
+    or the list of blocks Gemini 3.x returns) into one string.
+
+    Returns:
+        None. Records one result per assertion.
+    """
+    print("\nresponse_text helper (string and block-list replies)")
+    from langchain_core.messages import AIMessage
+    from llm import DEFAULT_MODEL, response_text
+
+    check(
+        response_text(AIMessage(content="plain string")) == "plain string",
+        "returns a plain string reply unchanged",
+    )
+    check(
+        response_text(AIMessage(content=[{"type": "text", "text": "ok"}])) == "ok",
+        "extracts text from a single-block list",
+    )
+    check(
+        response_text(_block_reply("the answer")) == "the answer",
+        "skips non-text (reasoning) blocks",
+        f"got {response_text(_block_reply('the answer'))!r}",
+    )
+    check(
+        response_text(AIMessage(content=[
+            {"type": "text", "text": "part one, "},
+            {"type": "text", "text": "part two"},
+        ])) == "part one, part two",
+        "joins multiple text blocks in order",
+    )
+    check(
+        response_text(AIMessage(content=["raw ", {"type": "text", "text": "mixed"}])) == "raw mixed",
+        "accepts bare strings mixed with blocks",
+    )
+    check(
+        response_text(AIMessage(content=[])) == "",
+        "returns an empty string for an empty list",
+    )
+    check(
+        response_text(AIMessage(content=[{"type": "text"}])) == "",
+        "treats a text block with no text as empty",
+    )
+    check(
+        DEFAULT_MODEL != "gemini-2.5-flash",
+        "default model is not the retired gemini-2.5-flash",
+        f"DEFAULT_MODEL={DEFAULT_MODEL}",
+    )
+
+
+def test_agents_accept_block_list_replies():
+    """
+    test_agents_accept_block_list_replies
+    -------------------------------------
+    Regression test for a real bug: Gemini 3.x returns message content as a
+    list of blocks, and every agent read it as a string, so each LLM-backed
+    node crashed with "'list' object has no attribute 'strip'". Each agent
+    here gets a block-list reply from a stub model (no network, no API key)
+    and must parse it exactly as it would a plain-string reply.
+
+    Returns:
+        None. Records one result per assertion.
+    """
+    print("\nAgents parse block-list replies (Gemini 3.x format)")
+    from unittest.mock import patch
+
+    from langgraph.graph import END
+
+    import importlib
+
+    import orchestrator as orchestrator_module
+    from data.catalog import SNEAKER_CATALOG
+
+    # agents/__init__.py re-exports each function under its module's name, so
+    # `from agents import x` would hand back the function, not the module that
+    # holds the `llm` we need to patch.
+    bid_agent       = importlib.import_module("agents.bid_agent")
+    critique_agent  = importlib.import_module("agents.critique_agent")
+    inventory_agent = importlib.import_module("agents.inventory_agent")
+    sneaker_agent   = importlib.import_module("agents.sneaker_agent")
+
+    # orchestrator — answer is deliberately not the default branch, so a
+    # pass proves the reply was parsed, not that the fallback was taken.
+    stub = _StubLLM(_block_reply(
+        "REASONING: asks about stock.\nANSWER: logistics_agent"
+    ))
+    with patch.object(orchestrator_module, "llm", stub):
+        result = orchestrator_module.orchestrator(
+            {"input": "Is the Jordan 4 Retro Infrared available?"}
+        )
+    check(
+        result["next"] == "logistics_agent" and result["reasoning"] == "asks about stock.",
+        "orchestrator routes on a block-list reply",
+        f"got {result}",
+    )
+
+    # inventory_agent — two LLM calls: a summary, then a shop/done decision.
+    collection = ["Jordan 1 Low Green Toe"]
+    stub = _StubLLM(_block_reply("  You own one Jordan.  "), _block_reply("shop"))
+    with patch.object(inventory_agent, "llm", stub):
+        result = inventory_agent.inventory_agent(
+            {"input": "what next?", "sneaker_collection": collection}
+        )
+    check(
+        result["output"] == "You own one Jordan." and result["next"] == "sneaker_agent",
+        "inventory_agent reads the summary and a 'shop' decision",
+        f"got {result}",
+    )
+
+    stub = _StubLLM(_block_reply("You own one Jordan."), _block_reply("  DONE "))
+    with patch.object(inventory_agent, "llm", stub):
+        result = inventory_agent.inventory_agent(
+            {"input": "what do I own", "sneaker_collection": collection}
+        )
+    check(
+        result["next"] == END,
+        "inventory_agent reads a 'done' decision",
+        f"got next={result['next']!r}",
+    )
+
+    # sneaker_agent — the stub answers with the first two names offered in
+    # the prompt, so the test never depends on live stock levels.
+    def pick_first_two(prompt):
+        offered = [line.split(" | ")[0].strip(" -") for line in prompt.splitlines()
+                   if line.startswith("  - ")]
+        return _block_reply("REASONING: fits.\nANSWER: " + ", ".join(offered[:2]))
+
+    stub = _StubLLM(pick_first_two)
+    with patch.object(sneaker_agent, "llm", stub):
+        result = sneaker_agent.sneaker_agent({"input": "give me 2 sneakers"})
+    check(
+        len(result["proposed_sneakers"]) == 2
+        and all(name in SNEAKER_CATALOG for name in result["proposed_sneakers"]),
+        "sneaker_agent extracts picks from a block-list reply",
+        f"got {result['proposed_sneakers']}",
+    )
+
+    # critique_agent — approve and reject paths, both through the LLM.
+    picks = ["Jordan 1 Low Black White Grey", "Nike Air Force 1 Low '07 White"]
+    state = {"proposed_sneakers": picks, "requested_count": 2}
+
+    stub = _StubLLM(_block_reply("REASONING: good spread.\nANSWER: APPROVED"))
+    with patch.object(critique_agent, "llm", stub):
+        result = critique_agent.critique_agent(dict(state))
+    check(
+        result["next"] == "logistics_agent" and result["critique_feedback"] is None,
+        "critique_agent approves on a block-list reply",
+        f"got {result}",
+    )
+
+    stub = _StubLLM(_block_reply("REASONING: weak.\nANSWER: REJECTED: add a Jordan."))
+    with patch.object(critique_agent, "llm", stub):
+        result = critique_agent.critique_agent(dict(state))
+    check(
+        result["next"] == "sneaker_agent" and result["critique_feedback"] == "add a Jordan.",
+        "critique_agent rejects with feedback from a block-list reply",
+        f"got {result}",
+    )
+
+    # bid_agent
+    name = "Jordan 1 Low Black White Grey"
+    for verdict, expected in (("ACCEPT", True), ("REJECT", False)):
+        stub = _StubLLM(_block_reply(f"REASONING: close to ask.\nANSWER: {verdict}"))
+        with patch.object(bid_agent, "llm", stub):
+            result = bid_agent.evaluate_bid(name, 150.0, SNEAKER_CATALOG, set())
+        check(
+            result["accepted"] is expected and result["reasoning"] == "close to ask.",
+            f"bid_agent reads {verdict} from a block-list reply",
+            f"got {result}",
+        )
+
+
 def test_catalog_filter():
     """
     test_catalog_filter
@@ -1067,6 +1273,8 @@ def main():
 
     test_orchestrator_collection_routing()
     test_reasoning_parser()
+    test_response_text_helper()
+    test_agents_accept_block_list_replies()
     test_catalog_filter()
     test_user_routes()
     test_database_helpers()
